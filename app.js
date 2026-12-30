@@ -1,5 +1,6 @@
 import { allPacks, putPack, delPack, check } from './packs.js';
 import { makeQuiz } from './quiz.js';
+import { render } from './fiches.js';
 import { findRefs, findClauses, termMatcher, decorate, blockText, sectionOf, keysOf } from './link.js';
 
 const $ = id => document.getElementById(id);
@@ -32,14 +33,43 @@ function addPack(p) {
   for (const id of p.order) { const n = p.docs[id].n; if (/^\d/.test(n)) p.where.set(n, id); p.docs[id].s.forEach(([s]) => p.where.set(s, id)); }
   p.match = termMatcher(p.defs, p.lang); PACKS[p.key] = p;
 }
-const doc = id => D().docs[id] || packOf(id)?.docs[id];
+// Fiches pratiques : fic_xxx (reglement) ou iso13485_f.xxx (document importe)
+let FI = null; const FIC = new Map(), FDOC = new Map();
+const isFic = id => FIC.has(id);
+const fpack = id => id.startsWith('fic_') ? null : packOf(id);
+function ficInit() {
+  FIC.clear(); FDOC.clear(); cache.clear();
+  if (FI) FI.f.forEach(f => FIC.set('fic_' + f.k, f));
+  for (const p of packs()) p.fiches?.f.forEach(f => FIC.set(p.key + '_f.' + f.k, f));
+}
+const fset = id => fpack(id) ? fpack(id).fiches : FI;
+const ficIds = p => [...FIC.keys()].filter(id => (fpack(id) || null) === (p || null));
+function ficDoc(id) {
+  const key = st.lang + id, f = FIC.get(id); if (!f) return; if (FDOC.has(key)) return FDOC.get(key);
+  const L = st.lang === 'fr' ? 0 : 1, pk = fpack(id);
+  const r = render(f.x.map(x => x[L]), raw => {
+    let [r, label] = raw.split('^'), m, to, s = '';
+    const a = (d, s, l) => `<a href="#" class="ref" data-doc="${esc(d)}"${s ? ` data-t="${esc(s)}"` : ''}>${label ? esc(label) : l}</a>`;
+    if (r[0] === '>') { to = (pk ? pk.key + '_f.' : 'fic_') + r.slice(1); return FIC.has(to) ? a(to, '', esc(full(to))) : esc(label || ''); }
+    if (pk && !r.startsWith('mdr ')) return pk.where.has(r) ? a(pk.where.get(r), r === pk.docs[pk.where.get(r)].n ? '' : r, esc(r)) : esc(label || r);
+    r = r.replace(/^mdr /, ''); const mdr = pk ? 'MDR ' : '';
+    if (m = /^d(\d+)$/.exec(r)) { const d = D().defs[m[1] - 1]; return d ? `<a href="#" class="term" data-def="${m[1]}">${esc(label || d.t[0])}</a>` : esc(label || ''); }
+    if (m = /^R(\d+)$/.exec(r)) { const x = D().docs.anx_VIII.s.find(x => new RegExp('(?:Règle|Rule) ' + m[1] + '$').test(x[1])); return x ? a('anx_VIII', x[0], mdr + T('règle ', 'Rule ') + m[1]) : esc(label || r); }
+    if (m = /^(\d+[a-f]?)(?:\((\w+)\))?$/.exec(r)) { to = 'art_' + m[1]; s = m[2] || ''; }
+    else if (m = /^([IVX]+)(?: (\S+))?$/.exec(r)) { to = 'anx_' + m[1]; s = m[2] || ''; }
+    if (!to || !D().docs[to]) return esc(label || r);
+    return a(to, s, esc(mdr + (isAnx(to) ? T('annexe ', 'Annex ') : T('art. ', 'Art. ')) + D().docs[to].n + secLabel(to, s)));
+  });
+  const d = { n: f.n[L], t: f.t[L], h: r.h, s: r.s, keys: new Set() }; FDOC.set(key, d); return d;
+}
+const doc = id => D().docs[id] || ficDoc(id) || packOf(id)?.docs[id];
 const T = (fr, en) => st.lang === 'fr' ? fr : en; // uniquement pour les libelles du reglement
 const isAnx = id => id.startsWith('anx_');
-const full = id => packOf(id) ? `${packOf(id).name.replace(/:\d{4}$/, '')} — ${doc(id).n}` : (isAnx(id) ? T('Annexe ', 'Annex ') : 'Article ') + doc(id).n;
-const short = id => packOf(id) ? packOf(id).short + ' · ' + doc(id).n : (isAnx(id) ? 'Ann. ' : 'Art. ') + doc(id).n;
+const full = id => isFic(id) ? T('Fiche ', 'Guide ') + FIC.get(id).n[st.lang === 'fr' ? 0 : 1] : packOf(id) ? `${packOf(id).name.replace(/:\d{4}$/, '')} — ${doc(id).n}` : (isAnx(id) ? T('Annexe ', 'Annex ') : 'Article ') + doc(id).n;
+const short = id => isFic(id) ? full(id) : packOf(id) ? packOf(id).short + ' · ' + doc(id).n : (isAnx(id) ? 'Ann. ' : 'Art. ') + doc(id).n;
 const BIS = { a: 'bis', b: 'ter', c: 'quater', d: 'quinquies', e: 'sexies', f: 'septies', g: 'octies', h: 'nonies', i: 'decies' };
 const secLabel = (id, s) => {
-  if (!s) return '';
+  if (!s || isFic(id)) return '';
   if (packOf(id)) return s === doc(id).n ? '' : ' › ' + s;
   if (!isAnx(id)) return st.lang === 'fr' ? ', § ' + s.replace(/^(\d+)([a-i])$/, (m, a, b) => a + ' ' + BIS[b]) : '(' + s + ')';
   const [c, n] = s.split(':'), part = /^[A-C]$/.test(c) ? T('partie ', 'Part ') : T('chapitre ', 'Chapter ');
@@ -51,9 +81,9 @@ const cache = new Map();
 function built(id) {
   const k = [st.lang, id, st.terms].join();
   if (cache.has(k)) return cache.get(k);
-  const el = document.createElement('article'), pk = packOf(id);
-  el.className = 'doc' + (isAnx(id) ? ' annex' : ''); el.lang = pk ? pk.lang : st.lang; el.innerHTML = doc(id).h;
-  el.querySelectorAll('p').forEach((p, i) => {
+  const el = document.createElement('article'), fi = isFic(id), pk = fi ? null : packOf(id);
+  el.className = 'doc' + (isAnx(id) ? ' annex' : fi ? ' fiche' : ''); el.lang = pk ? pk.lang : st.lang; el.innerHTML = doc(id).h;
+  if (!fi) el.querySelectorAll('p').forEach((p, i) => {
     p.dataset.i = i;
     const txt = blockText(p), s = sectionOf(p), refs = pk ? findClauses(txt, { doc: id, s }, pk.where) : findRefs(txt, st.lang, { doc: id, s }, D().docs), seen = new Set();
     let all = refs;
@@ -107,10 +137,10 @@ function paint(goal) {
     $('ttl').innerHTML = '<b>MDR</b><span>' + T('Règlement (UE) 2017/745', 'Regulation (EU) 2017/745') + '</span>';
     view.innerHTML = '<div class="page"><p class="empty">Aucun onglet ouvert. Choisissez un article ou une annexe dans le sommaire.</p><button class="btn p" data-go="toc">Ouvrir le sommaire</button></div>'; shown = '';
   } else {
-    const d = doc(t.doc), pk = packOf(t.doc), o = (pk || D()).order, i = o.indexOf(t.doc), pg = pk && pk.toc.find(g => g.a.includes(t.doc)), c = D().toc.find(c => c.g.some(g => g.a.includes(t.doc)));
+    const d = doc(t.doc), fi = isFic(t.doc), pk = fi ? null : packOf(t.doc), o = fi ? ficIds(fpack(t.doc)) : (pk || D()).order, i = o.indexOf(t.doc), pg = pk && pk.toc.find(g => g.a.includes(t.doc)), c = D().toc.find(c => c.g.some(g => g.a.includes(t.doc)));
     $('ttl').innerHTML = `<b>${esc(full(t.doc))}</b><span>${esc(d.t)}</span>`;
     const el = built(t.doc).cloneNode(true);
-    el.insertAdjacentHTML('afterbegin', (pk ? `<div class="crumb">${esc(pk.name)}${pg.a.length > 1 ? ' — ' + esc(pg.n + ' ' + pg.t) : ''}</div>` : c ? `<div class="crumb">${T('Chapitre', 'Chapter')} ${c.n} — ${esc(c.t)}</div>` : '<div class="crumb">' + T('Annexes', 'Annexes') + '</div>') + `<h1><small>${esc(full(t.doc))}</small>${esc(d.t)}</h1>`);
+    el.insertAdjacentHTML('afterbegin', (fi ? `<div class="crumb">${T('Fiches pratiques', 'Practical guides')} — ${esc(fpack(t.doc) ? fpack(t.doc).name : 'MDR')}</div>` : pk ? `<div class="crumb">${esc(pk.name)}${pg.a.length > 1 ? ' — ' + esc(pg.n + ' ' + pg.t) : ''}</div>` : c ? `<div class="crumb">${T('Chapitre', 'Chapter')} ${c.n} — ${esc(c.t)}</div>` : '<div class="crumb">' + T('Annexes', 'Annexes') + '</div>') + `<h1><small>${esc(full(t.doc))}</small>${esc(d.t)}</h1>`);
     const step = (id, cl, w) => id ? `<button class="${cl}" data-here="${id}"><b>${w}${esc(short(id))}</b>${esc(doc(id).t.length > 60 ? doc(id).t.slice(0, 58) + '…' : doc(id).t)}</button>` : '';
     el.insertAdjacentHTML('beforeend', `<div class="steps">${step(o[i - 1], 'pv', '‹ ')}${step(o[i + 1], 'nx', '')}</div>`);
     view.replaceChildren(el); shown = t.doc;
@@ -268,6 +298,12 @@ const PANELS = {
     q.addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(to); lastQ = q.value; search(); const g = $('res').querySelector('[data-goto]'); g ? g.click() : q.blur(); } });
     search(); q.focus(); q.select();
   },
+  fic(el) {
+    const L = st.lang === 'fr' ? 0 : 1, has = packs().filter(p => p.fiches), pk = has.find(p => p.key === st.ficTab) || null, F = pk ? pk.fiches : FI, cur = tab() && tab().doc;
+    el.innerHTML = (has.length ? `<div class="bar"><div class="seg"><button data-fic="mdr" aria-pressed="${!pk}">MDR</button>${has.map(p => `<button data-fic="${p.key}" aria-pressed="${p === pk}">${esc(p.name.replace(/:\d{4}$/, ''))}</button>`).join('')}</div></div>` : '')
+      + (F ? F.groups.map(g => `<h2>${esc(g[1 + L])}</h2>` + ficIds(pk).filter(id => FIC.get(id).g === g[0]).map(id => { const f = FIC.get(id); return `<button class="row${id === cur ? ' cur' : ''}" data-open="${id}"><span class="g"><b>${esc(f.t[L])}</b><small>${esc(f.d[L])}</small></span></button>`; }).join('')).join('') : '<p class="empty">Les fiches n\'ont pas pu être chargées. Rouvrez l\'application avec du réseau.</p>')
+      + '<p class="empty">Aide-mémoire rédigés pour cette application, sans valeur officielle. En cas de doute, seul le texte lié fait foi.</p>';
+  },
   favs(el) {
     const rec = st.recent.filter(d => !st.favs.includes(d));
     el.innerHTML = `<h2>Favoris</h2>${st.favs.length ? st.favs.map(id => `<div class="rowx">${listRow(id)}<button class="x" data-unfav="${id}" aria-label="Retirer ${esc(full(id))} des favoris">${X}</button></div>`).join('') : '<p class="empty">Touchez l\'étoile en haut d\'un article pour le retrouver ici.</p>'}${rec.length ? `<h2>Consultés récemment</h2>${rec.map(listRow).join('')}` : ''}`;
@@ -297,6 +333,11 @@ const norm = s => s.toLowerCase().replace(/[\u00a0\u202f\t\n]/g, ' ').replace(/[
 const INDEX = {}; let lastQ = '', limit = 40;
 function index(l) {
   if (INDEX[l]) return INDEX[l];
+  if (l.startsWith('f:')) { // fiches, dans la langue affichee
+    const out = [], box = document.createElement('template');
+    for (const id of ficIds(PACKS[l.split(':')[1]])) { box.innerHTML = ficDoc(id).h; box.content.querySelectorAll('p').forEach((p, i) => { const t = p.textContent; out.push({ id, i, t, n: norm(t), s: '' }); }); }
+    return INDEX[l] = out;
+  }
   const out = [], box = document.createElement('template'), src = DB[l] || PACKS[l];
   for (const id of src.order) {
     box.innerHTML = `<div class="doc">${src.docs[id].h}</div>`;
@@ -350,11 +391,14 @@ function search() {
   const gt = goTo(lastQ).filter(([id]) => packOf(id) ? pks.includes(packOf(id)) : inMdr); let h = '';
   if (gt.length) h += '<h2>Aller à</h2>' + gt.map(([id, s, x]) => `<button class="row" data-goto data-open="${id}" data-t="${s}"><span class="g">${esc(full(id) + secLabel(id, s) + (x ? ' — ' + x : ''))}<small>${esc(doc(id).t)}</small></span></button>`).join('');
   if (q.length > 1 && !/^\d+$/.test(q)) {
-    const w = q.split(' '), ds = [...(inMdr ? defList(q).slice(0, 6).map(defRow) : []), ...pks.flatMap(p => packDefs(p, q).slice(0, 4).map(d => packDefRow(p, d)))], ti = [...(inMdr ? D().order : []), ...pks.flatMap(p => p.order)].filter(id => { const t = norm(doc(id).t); return w.every(x => t.includes(x)); }).slice(0, 8);
+    const w = q.split(' '), ds = [...(inMdr ? defList(q).slice(0, 6).map(defRow) : []), ...pks.flatMap(p => packDefs(p, q).slice(0, 4).map(d => packDefRow(p, d)))], ti = [...(inMdr ? ficIds() : []), ...pks.flatMap(ficIds), ...(inMdr ? D().order : []), ...pks.flatMap(p => p.order)].filter(id => { const t = norm(doc(id).t); return w.every(x => t.includes(x)); }).slice(0, 8);
     if (ds.length) h += '<h2>Définitions</h2>' + ds.join('');
     if (ti.length) h += '<h2>Titres</h2>' + ti.map(listRow).join('');
   }
   if (q.length > 2 || (q.length > 1 && !gt.length)) {
+    const fh = [...(inMdr && FI ? ['mdr'] : []), ...pks.filter(p => p.fiches).map(p => p.key)].flatMap(k => { const { ph, all, w } = lookup('f:' + k + ':' + st.lang, q); return [...ph.map(x => [x, [q]]), ...all.map(x => [x, w])]; });
+    const byF = new Map(); fh.forEach(([x, w]) => byF.has(x.id) || byF.set(x.id, [x, w])); // un seul passage par fiche
+    if (byF.size) h += '<h2>Fiches pratiques</h2>' + [...byF.values()].slice(0, 6).map(([x, ws]) => `<button class="row" data-open="${x.id}" data-i="${x.i}"><span class="g"><b>${esc(full(x.id))}</b><small>${mark(x.t, x.n, ws)}</small></span></button>`).join('');
     let total = 0; const max = pks.length && inMdr ? Math.max(10, limit - 30) : limit;
     for (const [l, name] of [...(inMdr ? [[st.lang, packs().length ? 'le MDR' : 'le texte']] : []), ...pks.map(p => [p.key, p.name])]) {
     const { ph, all, w } = lookup(l, q), n = ph.length + all.length, L = [...ph.map(x => [x, [q]]), ...all.map(x => [x, w])]; total += n;
@@ -393,16 +437,16 @@ function importDoc() {
     const f = i.files[0]; if (!f) return;
     let p; try { if (f.size > 2e7) throw new Error('taille'); p = check(await f.text()); } catch (e) { console.warn(e); return toast('Ce fichier n\'est pas un document valide pour cette application.', 'Fermer', () => {}); }
     try { await putPack(p); } catch (e) { console.warn(e); return toast('Le document n\'a pas pu être enregistré sur cet appareil.', 'Fermer', () => {}); }
-    addPack(p); cache.clear(); delete INDEX[p.key]; quizInit(); st.tocTab = p.key; save(); paint();
+    addPack(p); ficInit(); delete INDEX[p.key]; for (const k in INDEX) if (k.startsWith('f:')) delete INDEX[k]; quizInit(); st.tocTab = p.key; save(); paint();
     const go = () => { hideSheet(); showPanel('toc'); swapState(); }; go();
-    toast(p.name + ' importé' + (p.quiz ? `, avec ${p.quiz.q.length} questions de quiz` : ''), null, null, 3500);
+    toast(p.name + ' importé' + (p.quiz ? `, avec ${p.quiz.q.length} questions de quiz` : '') + (p.fiches ? `${p.quiz ? ' et' : ', avec'} ${p.fiches.f.length} fiches` : ''), null, null, 4500);
   };
   i.click();
 }
 async function dropDoc(k) {
   const p = PACKS[k]; await delPack(k); keep();
   st.tabs = st.tabs.filter(t => packOf(t.doc) !== p); st.favs = st.favs.filter(d => packOf(d) !== p); st.recent = st.recent.filter(d => packOf(d) !== p);
-  delete PACKS[k]; delete INDEX[k]; cache.clear(); quizInit(); if (st.tocTab === k) st.tocTab = 'a';
+  delete PACKS[k]; delete INDEX[k]; ficInit(); quizInit(); if (st.tocTab === k) st.tocTab = 'a';
   if (!tab()) { st.act = st.tabs[0]?.id ?? null; } st.prev = null; paint(); if (ui.panel) showPanel(ui.panel); again(); swapState(); toast(p.name + ' retiré', null, null, 2500);
 }
 const again = () => { if (ui.sheet) { const y = sbody.scrollTop; drawSheet(); sbody.scrollTop = y; } };
@@ -438,6 +482,7 @@ document.addEventListener('click', e => {
   }
   if (d.p) return openPanel(d.p);
   if (d.go) return openPanel(d.go);
+  if (d.fic) { st.ficTab = d.fic; save(); return showPanel('fic'); }
   if (d.toc) { st.tocTab = d.toc; save(); return showPanel('toc'); }
   if (d.sort) { st.defSort = d.sort; save(); const v = $('dq').value; showPanel('defs'); $('dq').value = v; return $('dq').dispatchEvent(new Event('input')); }
   if (d.unfav) { st.favs = st.favs.filter(x => x !== d.unfav); save(); paint(); return showPanel('favs'); }
@@ -480,7 +525,7 @@ async function offline() {
     if (reg.waiting && had) ask(reg.waiting);
     reg.addEventListener('updatefound', () => { const w = reg.installing; w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) ask(w); }); });
     await navigator.serviceWorker.ready;
-    const ok = await caches.match('data-fr.json') && await caches.match('data-en.json') && await caches.match('app.js') && await caches.match('quiz.json');
+    const ok = await caches.match('data-fr.json') && await caches.match('data-en.json') && await caches.match('app.js') && await caches.match('quiz.json') && await caches.match('fiches.json');
     set(ok ? '✓ Disponible hors ligne : tout le texte FR et EN est sur cet appareil' : 'Téléchargement incomplet : rouvrez l\'application avec du réseau');
     if (ok && !had) toast('Disponible hors ligne', null, null, 3500);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
@@ -490,8 +535,8 @@ async function offline() {
 // ---------- Demarrage ----------
 look();
 try {
-  const [, , qz] = await Promise.all([load('fr'), load('en'), fetch('quiz.json').then(r => r.json()).catch(e => console.warn('quiz', e)), allPacks().then(l => l.forEach(addPack)).catch(e => console.warn('documents', e))]);
-  QZ = qz; quizInit();
+  const [, , qz, fi] = await Promise.all([load('fr'), load('en'), fetch('quiz.json').then(r => r.json()).catch(e => console.warn('quiz', e)), fetch('fiches.json').then(r => r.json()).catch(e => console.warn('fiches', e)), allPacks().then(l => l.forEach(addPack)).catch(e => console.warn('documents', e))]);
+  QZ = qz; quizInit(); FI = fi; ficInit();
   st.tabs = st.tabs.filter(t => doc(t.doc)); st.favs = st.favs.filter(doc); st.recent = st.recent.filter(doc);
   if (!tab()) st.act = st.tabs.length ? st.tabs[0].id : null;
   history.replaceState(snap(), ''); paint();

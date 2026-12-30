@@ -42,8 +42,15 @@ export function check(raw) {
       return { k: q.k, h: q.h, d: has(q.d), i: q.i | 0, q: two(q.q, 800), a: q.a.map(a => two(a, 500)) };
     }) };
   }
+  // Fiches pratiques jointes au document (facultatif) : du texte simple, mis en forme par fiches.js
+  let fiches = null;
+  if (p.fiches) {
+    const two = (a, n) => { if (!Array.isArray(a) || a.length !== 2) throw new Error('fiche'); return a.map(x => str(x, n)); }, key = k => { if (!/^[a-z0-9]{1,10}$/.test(k)) throw new Error('fiche'); return k; };
+    const groups = p.fiches.groups.map(([k, ...t]) => [key(k), ...two(t, 120)]);
+    fiches = { groups, f: p.fiches.f.map(f => { if (!groups.some(g => g[0] === f.g)) throw new Error('groupe'); return { k: key(f.k), g: f.g, n: two(f.n, 30), t: two(f.t, 160), d: two(f.d, 300), x: f.x.map(l => two(l, 1600)) }; }) };
+  }
   return {
-    quiz, format: p.format, v: 1, key: p.key, name: str(p.name, 60), short: str(p.short, 12), lang: p.lang === 'fr' ? 'fr' : 'en', docs, notes,
+    fiches, quiz, format: p.format, v: 1, key: p.key, name: str(p.name, 60), short: str(p.short, 12), lang: p.lang === 'fr' ? 'fr' : 'en', docs, notes,
     order: p.order.map(has), toc: p.toc.map(g => ({ n: str(g.n, 10), t: str(g.t), a: g.a.map(has) })),
     defs: p.defs.map(d => ({ n: str(d.n, 12), t: d.t.map(x => str(x, 120)), d: has(d.d), b: d.b | 0 })), notice: str(p.notice || '', 600)
   };
