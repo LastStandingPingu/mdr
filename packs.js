@@ -32,8 +32,18 @@ export function check(raw) {
   for (const i in p.docs) { const d = p.docs[i]; docs[id(i)] = { k: 'c', n: str(d.n, 20), t: str(d.t), h: clean(str(d.h, 3e6)), s: d.s.map(([a, b, c]) => [str(a, 30), str(b), Math.min(4, Math.max(1, c | 0))]) }; }
   const has = i => { if (!docs[id(i)]) throw new Error('rubrique absente'); return i; };
   const notes = {}; for (const n in p.notes) if (/^n\d+$/.test(n)) notes[n] = str(p.notes[n], 1000);
+  // Questions de quiz jointes au document (facultatif)
+  let quiz = null;
+  if (p.quiz) {
+    const two = (a, n) => { if (!Array.isArray(a) || a.length !== 2) throw new Error('quiz'); return a.map(x => str(x, n)); };
+    const themes = p.quiz.themes.map(([k, ...t]) => { if (!/^[a-z]{1,12}$/.test(k)) throw new Error('theme'); return [k, ...two(t, 120)]; });
+    quiz = { themes, q: p.quiz.q.map(q => {
+      if (!/^[0-9a-f]{8}$/.test(q.k) || !themes.some(t => t[0] === q.h) || q.a.length !== 4) throw new Error('question');
+      return { k: q.k, h: q.h, d: has(q.d), i: q.i | 0, q: two(q.q, 800), a: q.a.map(a => two(a, 500)) };
+    }) };
+  }
   return {
-    format: p.format, v: 1, key: p.key, name: str(p.name, 60), short: str(p.short, 12), lang: p.lang === 'fr' ? 'fr' : 'en', docs, notes,
+    quiz, format: p.format, v: 1, key: p.key, name: str(p.name, 60), short: str(p.short, 12), lang: p.lang === 'fr' ? 'fr' : 'en', docs, notes,
     order: p.order.map(has), toc: p.toc.map(g => ({ n: str(g.n, 10), t: str(g.t), a: g.a.map(has) })),
     defs: p.defs.map(d => ({ n: str(d.n, 12), t: d.t.map(x => str(x, 120)), d: has(d.d), b: d.b | 0 })), notice: str(p.notice || '', 600)
   };

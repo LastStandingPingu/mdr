@@ -276,11 +276,12 @@ const PANELS = {
     el.innerHTML = `<h2>${st.tabs.length} onglet${st.tabs.length > 1 ? 's' : ''} ouvert${st.tabs.length > 1 ? 's' : ''}</h2>` + st.tabs.map(t => `<div class="rowx"><button class="row${t.id === st.act ? ' cur' : ''}" data-tab="${t.id}"><span class="g">${esc(full(t.doc))}<small>${esc(doc(t.doc).t)}</small></span></button><button class="x" data-close="${t.id}" aria-label="Fermer ${esc(full(t.doc))}">${X}</button></div>`).join('') + (st.tabs.length > 1 ? '<button class="btn" data-closeall>Fermer tous les onglets sauf celui affiché</button>' : '');
   }
 };
-const quiz = makeQuiz({ esc, full, built, secLabel, doc: id => doc(id), D: () => D(), lang: () => st.lang, toast: (...a) => toast(...a),
+const quiz = makeQuiz({ esc, full, built, secLabel, doc: id => doc(id), D: () => D(), pack: k => PACKS[k], lang: () => st.lang, toast: (...a) => toast(...a),
   redraw(top) { if (ui.panel !== 'quiz') return; const y = top ? 0 : panel.scrollTop; quiz.draw(panel.firstChild); panel.scrollTop = y; const n = panel.querySelector('[data-qnext]'); if (n) n.focus({ preventScroll: true });
     // Apres une reponse : descend juste assez pour montrer le texte officiel, sans cacher les reponses
     const qp = !top && n && panel.querySelector('.qp'); if (qp) panel.scrollTop += Math.max(0, Math.min(qp.getBoundingClientRect().bottom + 12 - n.parentElement.getBoundingClientRect().top, panel.querySelector('.opt').getBoundingClientRect().top - panel.querySelector('.bar').getBoundingClientRect().bottom - 8)); } });
 PANELS.quiz = el => quiz.draw(el);
+let QZ = null; const quizInit = () => { if (QZ) quiz.init(QZ, packs()); };
 const other = () => DB[st.lang === 'fr' ? 'en' : 'fr'];
 const defList = q => {
   const w = q.split(' ').filter(Boolean), hit = (d, i) => { const s = norm(d.t.join(' ') + ' ' + other().defs[i].t.join(' ')); return w.every(x => s.includes(x)) || q === String(d.n); };
@@ -392,16 +393,16 @@ function importDoc() {
     const f = i.files[0]; if (!f) return;
     let p; try { if (f.size > 2e7) throw new Error('taille'); p = check(await f.text()); } catch (e) { console.warn(e); return toast('Ce fichier n\'est pas un document valide pour cette application.', 'Fermer', () => {}); }
     try { await putPack(p); } catch (e) { console.warn(e); return toast('Le document n\'a pas pu être enregistré sur cet appareil.', 'Fermer', () => {}); }
-    addPack(p); cache.clear(); delete INDEX[p.key]; st.tocTab = p.key; save(); paint();
+    addPack(p); cache.clear(); delete INDEX[p.key]; quizInit(); st.tocTab = p.key; save(); paint();
     const go = () => { hideSheet(); showPanel('toc'); swapState(); }; go();
-    toast(p.name + ' importé', null, null, 2500);
+    toast(p.name + ' importé' + (p.quiz ? `, avec ${p.quiz.q.length} questions de quiz` : ''), null, null, 3500);
   };
   i.click();
 }
 async function dropDoc(k) {
   const p = PACKS[k]; await delPack(k); keep();
   st.tabs = st.tabs.filter(t => packOf(t.doc) !== p); st.favs = st.favs.filter(d => packOf(d) !== p); st.recent = st.recent.filter(d => packOf(d) !== p);
-  delete PACKS[k]; delete INDEX[k]; cache.clear(); if (st.tocTab === k) st.tocTab = 'a';
+  delete PACKS[k]; delete INDEX[k]; cache.clear(); quizInit(); if (st.tocTab === k) st.tocTab = 'a';
   if (!tab()) { st.act = st.tabs[0]?.id ?? null; } st.prev = null; paint(); if (ui.panel) showPanel(ui.panel); again(); swapState(); toast(p.name + ' retiré', null, null, 2500);
 }
 const again = () => { if (ui.sheet) { const y = sbody.scrollTop; drawSheet(); sbody.scrollTop = y; } };
@@ -490,7 +491,7 @@ async function offline() {
 look();
 try {
   const [, , qz] = await Promise.all([load('fr'), load('en'), fetch('quiz.json').then(r => r.json()).catch(e => console.warn('quiz', e)), allPacks().then(l => l.forEach(addPack)).catch(e => console.warn('documents', e))]);
-  if (qz) quiz.init(qz);
+  QZ = qz; quizInit();
   st.tabs = st.tabs.filter(t => doc(t.doc)); st.favs = st.favs.filter(doc); st.recent = st.recent.filter(doc);
   if (!tab()) st.act = st.tabs.length ? st.tabs[0].id : null;
   history.replaceState(snap(), ''); paint();
