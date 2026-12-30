@@ -1,4 +1,5 @@
 import { allPacks, putPack, delPack, check } from './packs.js';
+import { makeQuiz } from './quiz.js';
 import { findRefs, findClauses, termMatcher, decorate, blockText, sectionOf, keysOf } from './link.js';
 
 const $ = id => document.getElementById(id);
@@ -275,6 +276,11 @@ const PANELS = {
     el.innerHTML = `<h2>${st.tabs.length} onglet${st.tabs.length > 1 ? 's' : ''} ouvert${st.tabs.length > 1 ? 's' : ''}</h2>` + st.tabs.map(t => `<div class="rowx"><button class="row${t.id === st.act ? ' cur' : ''}" data-tab="${t.id}"><span class="g">${esc(full(t.doc))}<small>${esc(doc(t.doc).t)}</small></span></button><button class="x" data-close="${t.id}" aria-label="Fermer ${esc(full(t.doc))}">${X}</button></div>`).join('') + (st.tabs.length > 1 ? '<button class="btn" data-closeall>Fermer tous les onglets sauf celui affiché</button>' : '');
   }
 };
+const quiz = makeQuiz({ esc, full, built, secLabel, doc: id => doc(id), D: () => D(), lang: () => st.lang, toast: (...a) => toast(...a),
+  redraw(top) { if (ui.panel !== 'quiz') return; const y = top ? 0 : panel.scrollTop; quiz.draw(panel.firstChild); panel.scrollTop = y; const n = panel.querySelector('[data-qnext]'); if (n) n.focus({ preventScroll: true });
+    // Apres une reponse : descend juste assez pour montrer le texte officiel, sans cacher les reponses
+    const qp = !top && n && panel.querySelector('.qp'); if (qp) panel.scrollTop += Math.max(0, Math.min(qp.getBoundingClientRect().bottom + 12 - n.parentElement.getBoundingClientRect().top, panel.querySelector('.opt').getBoundingClientRect().top - panel.querySelector('.bar').getBoundingClientRect().bottom - 8)); } });
+PANELS.quiz = el => quiz.draw(el);
 const other = () => DB[st.lang === 'fr' ? 'en' : 'fr'];
 const defList = q => {
   const w = q.split(' ').filter(Boolean), hit = (d, i) => { const s = norm(d.t.join(' ') + ' ' + other().defs[i].t.join(' ')); return w.every(x => s.includes(x)) || q === String(d.n); };
@@ -413,6 +419,8 @@ document.addEventListener('click', e => {
   if (b.getAttribute('href') === '#') e.preventDefault();
   if (b.matches('a.ref')) return peekRef(d.doc, d.t);
   if (d.def) return d.def.includes(':') ? peekPackDef(...d.def.split(':')) : peekDef(+d.def);
+  if (d.peek) return peekRef(d.peek, d.t);
+  if (quiz.click(d)) return;
   if (d.scope) { st.scope = d.scope; save(); document.querySelectorAll('[data-scope]').forEach(x => x.setAttribute('aria-pressed', x === b)); limit = 40; return search(); }
   if (d.import != null) return importDoc();
   if (d.drop) return toast(`Retirer ${PACKS[d.drop].name} de cet appareil ?`, 'Retirer', () => dropDoc(d.drop), 6000);
@@ -448,7 +456,7 @@ document.addEventListener('click', e => {
     case 'star': { const id = tab().doc; st.favs = st.favs.includes(id) ? st.favs.filter(x => x !== id) : [...st.favs, id]; b.setAttribute('aria-pressed', st.favs.includes(id)); save(); if (ui.panel === 'favs') showPanel('favs'); return toast(st.favs.includes(id) ? 'Ajouté aux favoris' : 'Retiré des favoris', null, null, 1600); }
   }
 });
-document.addEventListener('change', e => { const o = e.target.dataset && e.target.dataset.opt; if (o) { keep(); st[o] = e.target.checked; paint(); } });
+document.addEventListener('change', e => { if (e.target.dataset?.qt) return quiz.change(e.target.dataset.qt, e.target.checked); const o = e.target.dataset && e.target.dataset.opt; if (o) { keep(); st[o] = e.target.checked; paint(); } });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (ui.sheet) closeSheet(); else if (ui.panel && tab()) history.back(); }
   if (e.key === 'Tab' && ui.sheet) { // garde le focus dans l'apercu
@@ -471,7 +479,7 @@ async function offline() {
     if (reg.waiting && had) ask(reg.waiting);
     reg.addEventListener('updatefound', () => { const w = reg.installing; w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) ask(w); }); });
     await navigator.serviceWorker.ready;
-    const ok = await caches.match('data-fr.json') && await caches.match('data-en.json') && await caches.match('app.js');
+    const ok = await caches.match('data-fr.json') && await caches.match('data-en.json') && await caches.match('app.js') && await caches.match('quiz.json');
     set(ok ? '✓ Disponible hors ligne : tout le texte FR et EN est sur cet appareil' : 'Téléchargement incomplet : rouvrez l\'application avec du réseau');
     if (ok && !had) toast('Disponible hors ligne', null, null, 3500);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
@@ -481,7 +489,8 @@ async function offline() {
 // ---------- Demarrage ----------
 look();
 try {
-  await Promise.all([load('fr'), load('en'), allPacks().then(l => l.forEach(addPack)).catch(e => console.warn('documents', e))]);
+  const [, , qz] = await Promise.all([load('fr'), load('en'), fetch('quiz.json').then(r => r.json()).catch(e => console.warn('quiz', e)), allPacks().then(l => l.forEach(addPack)).catch(e => console.warn('documents', e))]);
+  if (qz) quiz.init(qz);
   st.tabs = st.tabs.filter(t => doc(t.doc)); st.favs = st.favs.filter(doc); st.recent = st.recent.filter(doc);
   if (!tab()) st.act = st.tabs.length ? st.tabs[0].id : null;
   history.replaceState(snap(), ''); paint();
