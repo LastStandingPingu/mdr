@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>MDR de poche</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Règlement (UE) 2017/745 sur les dispositifs médicaux, en français et en anglais, consultable hors connexion.">
+<meta name="theme-color" content="#0f4c5c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div id="ttl"><b>MDR</b><span>Règlement (UE) 2017/745</span></div>
+  <button id="secs" aria-label="Sections de l'annexe" hidden><svg viewBox="0 0 24 24"><path d="M4 6h3M4 12h3M4 18h3M11 6h9M11 12h9M11 18h9"/></svg></button>
+  <button id="star" aria-label="Favori" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.4 5.9.8-4.300 4.100 1.050 5.900L12 16.900 6.750 19.700 7.800 13.800 3.500 9.700l5.900-.8z"/></svg></button>
+  <button id="lang" aria-label="Changer de langue"><span><i data-l="fr">FR</i><i data-l="en">EN</i></span></button>
+  <button id="more" aria-label="Réglages et informations"><svg viewBox="0 0 24 24"><path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="3.2"/></svg></button>
+</header>
+<div id="stage">
+  <main id="view" tabindex="-1"></main>
+  <section id="panel" hidden></section>
+</div>
+<div id="strip">
+  <button id="swap" aria-label="Revenir à l'onglet précédent"><svg viewBox="0 0 24 24"><path d="M7 7h13M16 3l4 4-4 4M17 17H4M8 13l-4 4 4 4"/></svg></button>
+  <div id="tabs"></div>
+  <button id="count" aria-label="Liste des onglets"><span>0</span></button>
+</div>
+<nav id="nav">
+  <button data-p="toc"><svg viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8h6"/></svg>Sommaire</button>
+  <button data-p="defs"><svg viewBox="0 0 24 24"><path d="M4 19 9 5l5 14M5.800 14h6.400M17 9h4M17 13h4M17 17h4"/></svg>Définitions</button>
+  <button data-p="find"><svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/></svg>Chercher</button>
+  <button data-p="favs"><svg viewBox="0 0 24 24"><path d="M6 3.500h12v17l-6-4.500-6 4.500z"/></svg>Favoris</button>
+</nav>
+<div id="scrim" hidden></div>
+<div id="sheet" role="dialog" aria-modal="true" aria-labelledby="stitle" hidden>
+  <div id="shead">
+    <button id="sback" aria-label="Aperçu précédent"><svg viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></svg></button>
+    <h2 id="stitle"></h2>
+    <button id="sclose" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div id="sbody" tabindex="-1"></div>
+  <div id="sfoot"></div>
+</div>
+<div id="toast" role="status" hidden></div>
+<noscript>Cette application a besoin de JavaScript.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
