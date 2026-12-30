@@ -1,6 +1,6 @@
 // Hors connexion : tout est mis en cache a l'installation, puis servi depuis le telephone.
 // A CHAQUE publication, changer VERSION : c'est ce qui declenche la mise a jour chez l'utilisateur.
-const VERSION = 'mdr-20261109-5';
+const VERSION = 'mdr-20261109-6';
 const FILES = ['./', 'app.js', 'link.js', 'packs.js', 'quiz.js', 'quiz.json', 'style.css', 'data-fr.json', 'data-en.json', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable.png'];
 
 self.addEventListener('install', e => e.waitUntil(
